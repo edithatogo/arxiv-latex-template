@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -230,6 +231,47 @@ class CoverageReportTests(unittest.TestCase):
                 receipt["report_bytes"] = len(raw)
                 (self.output / "receipt.json").write_text(json.dumps(receipt))
                 self.assertNotEqual(self.uploader().returncode, 0)
+
+
+class WorkflowContextTests(unittest.TestCase):
+    def setUp(self):
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/required-gate.yml"
+        self.workflow = workflow.read_text()
+
+    def test_job_environment_uses_available_contexts(self):
+        # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability
+        allowed = {"github", "needs", "strategy", "matrix", "vars", "secrets", "inputs"}
+        blocks = re.findall(r"^    env:\n((?:^      .*\n)+)", self.workflow, re.MULTILINE)
+        self.assertTrue(blocks, "expected coverage job environments")
+        for block in blocks:
+            with self.subTest(environment=block):
+                for expression in re.findall(r"\$\{\{(.*?)\}\}", block):
+                    roots = set(re.findall(r"(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_]*)\s*[.\[]", expression))
+                    self.assertLessEqual(roots, allowed)
+
+    def test_runtime_path_steps_export_quoted_runner_paths(self):
+        definitions = {
+            "Define isolated coverage paths": {
+                "COVERAGE_PYTHON": "arxiv-source-coverage/venv/bin/python",
+                "ARXIV_COVERAGE_DATA": "arxiv-source-coverage/data/.coverage",
+            },
+            "Define isolated upload path": {"COVERAGE_DIRECTORY": "arxiv-codecov-upload"},
+        }
+        for name, suffixes in definitions.items():
+            with self.subTest(step=name), tempfile.TemporaryDirectory(prefix="arxiv-path-export-") as directory:
+                pattern = r"      - name: " + re.escape(name) + r"\n        run: \|\n((?:          .*\n)+)"
+                match = re.search(pattern, self.workflow)
+                self.assertIsNotNone(match, "missing runner-time path initialization")
+                runner = Path(directory) / "runner temp"
+                environment_file = Path(directory) / "step output.env"
+                environment = {**os.environ, "RUNNER_TEMP": str(runner), "GITHUB_ENV": str(environment_file)}
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", textwrap.dedent(match[1])],
+                    cwd=directory, env=environment, capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                exported = dict(line.split("=", 1) for line in environment_file.read_text().splitlines())
+                self.assertEqual(exported, {key: str(runner / suffix) for key, suffix in suffixes.items()})
 
 
 if __name__ == "__main__":

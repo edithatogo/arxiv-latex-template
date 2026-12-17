@@ -47,13 +47,15 @@ jobs:
       artifact_id: ${{ steps.coverage-artifact.outputs.artifact-id }}
     env:
       EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      COVERAGE_PYTHON: ${{ runner.temp }}/arxiv-source-coverage/venv/bin/python
-      ARXIV_COVERAGE_DATA: ${{ runner.temp }}/arxiv-source-coverage/data/.coverage
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
+      - name: Define isolated coverage paths
+        run: |
+          printf 'COVERAGE_PYTHON=%s/arxiv-source-coverage/venv/bin/python\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'ARXIV_COVERAGE_DATA=%s/arxiv-source-coverage/data/.coverage\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Checkout the measured source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,7 +123,6 @@ jobs:
     env:
       EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       MEASURED_SHA: ${{ needs.source-coverage.outputs.source_sha }}
-      COVERAGE_DIRECTORY: ${{ runner.temp }}/arxiv-codecov-upload
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -130,6 +131,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15.3"
+      - name: Define isolated upload path
+        run: |
+          printf 'COVERAGE_DIRECTORY=%s/arxiv-codecov-upload\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Download the exact producing artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

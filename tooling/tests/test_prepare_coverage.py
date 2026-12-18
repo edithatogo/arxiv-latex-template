@@ -249,6 +249,50 @@ class WorkflowContextTests(unittest.TestCase):
                     roots = set(re.findall(r"(?<![A-Za-z0-9_.-])([A-Za-z_][A-Za-z0-9_]*)\s*[.\[]", expression))
                     self.assertLessEqual(roots, allowed)
 
+    def test_upload_network_root_is_empty_and_separate_from_report(self):
+        # A nonempty Codecov network inventory filters source paths. Artifact
+        # filenames must therefore never become the repository inventory.
+        publisher = self.workflow.split("  coverage-upload:\n", 1)[1]
+        action = publisher.split("      - name: Publish validated source coverage through OIDC\n", 1)[1]
+        inputs = dict(re.findall(r"^          ([a-z_-]+): (.+)$", action, re.MULTILINE))
+        setup = re.search(
+            r"      - name: Prepare an empty Codecov network root\n        run: \|\n((?:          .*\n)+)",
+            publisher,
+        )
+        with tempfile.TemporaryDirectory(prefix="arxiv-upload-network-") as directory:
+            runner = Path(directory) / "runner temp"
+            artifact = runner / "arxiv-codecov-upload"
+            artifact.mkdir(parents=True)
+            original = b"synthetic coverage fixture\n"
+            (artifact / "coverage.xml").write_bytes(original)
+            (artifact / "receipt.json").write_text("{}\n")
+            environment = {**os.environ, "RUNNER_TEMP": str(runner)}
+            if setup is not None:
+                command = [
+                    "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c",
+                    textwrap.dedent(setup[1]),
+                ]
+                result = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            working = Path(inputs["working-directory"].replace("${{ runner.temp }}", str(runner)))
+            network = Path(inputs["root_dir"].replace("${{ runner.temp }}", str(runner)))
+            report = Path(inputs["files"].replace("${{ runner.temp }}", str(runner)))
+            if not report.is_absolute():
+                report = working / report
+            self.assertEqual(working, network)
+            self.assertFalse(report.is_relative_to(network), "artifact files must not populate Codecov's source inventory")
+            self.assertEqual(list(network.iterdir()), [])
+            self.assertEqual(report, artifact / "coverage.xml")
+            self.assertEqual(report.read_bytes(), original)
+            self.assertIsNotNone(setup, "the isolated network root must be explicitly created")
+            self.assertLess(publisher.index("      - name: Verify artifact and hosted identity\n"), setup.start())
+            self.assertLess(setup.start(), publisher.index("      - name: Publish validated source coverage through OIDC\n"))
+            (network / "unexpected.txt").write_text("existing fixture\n")
+            repeated = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)
+            self.assertNotEqual(repeated.returncode, 0, "pre-existing network content must fail closed")
+            self.assertEqual((network / "unexpected.txt").read_text(), "existing fixture\n")
+            self.assertEqual(report.read_bytes(), original)
+
     def test_runtime_path_steps_export_quoted_runner_paths(self):
         definitions = {
             "Define isolated coverage paths": {

@@ -216,14 +216,17 @@ jobs:
           require(report.attrib == {"version": "arxiv-python-tools-1", "lines-valid": str(total), "lines-covered": str(covered), "line-rate": rate, "branches-valid": "0", "branches-covered": "0", "branch-rate": "0"}, "unexpected coverage attributes")
           print("Validated source coverage for " + expected)
           PY
+      - name: Prepare an empty Codecov network root
+        run: |
+          mkdir "$RUNNER_TEMP/arxiv-codecov-network"
       - name: Publish validated source coverage through OIDC
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           version: v11.3.2
-          files: coverage.xml
-          working-directory: ${{ runner.temp }}/arxiv-codecov-upload
-          root_dir: ${{ runner.temp }}/arxiv-codecov-upload
+          files: ${{ runner.temp }}/arxiv-codecov-upload/coverage.xml
+          working-directory: ${{ runner.temp }}/arxiv-codecov-network
+          root_dir: ${{ runner.temp }}/arxiv-codecov-network
           override_commit: ${{ needs.source-coverage.outputs.source_sha }}
           override_branch: ${{ github.head_ref || github.ref_name }}
           override_pr: ${{ github.event.pull_request.number || '' }}

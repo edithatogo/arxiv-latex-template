@@ -46,6 +46,10 @@ default. Rename it for your project in `scripts/config.py`.
 
 ## Notes
 
+After the native required gate passes, CI measures the Python helper source
+through the existing subprocess-driven regression tests. See
+[source coverage](docs/coverage.md) for its scope, isolated OIDC upload and
+exact-commit qualification requirements.
+
 This repository does not claim a paper has been submitted. External arXiv
 identifier assignment and rendered-PDF approval remain human submission steps.
-
